@@ -1,0 +1,144 @@
+// Wiring: fixed-timestep loop, DOM score hooks, shot staging, and the
+// event fan-out to audio, particles and feel. The loop may read real time;
+// the sim never does.
+import { FIELD, STEP } from './config.js';
+import { attachInput, clearOneShots, createInput } from './input.js';
+import { createWorld, computeScore, resetWorld, stepWorld, upgradeAtPoint, SCREEN_LOSE, SCREEN_WIN } from './world.js';
+import { createStarfield, render } from './render.js';
+import { createFeel, decayTrauma, feedback } from './feel.js';
+import { burst, createParticles, floatText, stepParticles } from './particles.js';
+import { createAudio, ensureAudio, playHit, playLose, playMapped, playPing, playWin } from './audio.js';
+import { fork } from './rng.js';
+import { stageShot } from './shots.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const finalScoreEl = document.getElementById('final-score');
+const statusEl = document.getElementById('status');
+
+const params = new URLSearchParams(window.location.search);
+const seed = Number.parseInt(params.get('seed') || '1', 10) || 1;
+const shotName = params.get('shot');
+
+const world = createWorld(seed);
+const input = createInput();
+const feel = createFeel();
+const particles = createParticles();
+const audio = createAudio();
+const visualRng = fork(seed, 'visuals');
+const starfield = createStarfield(visualRng);
+const ui = { banner: null, bannerUntil: 0, pointerX: 0, pointerY: 0 };
+
+feel.reducedMotion = window.matchMedia
+  && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+attachInput(input, canvas);
+canvas.addEventListener('pointermove', (e) => {
+  const r = canvas.getBoundingClientRect();
+  ui.pointerX = (e.clientX - r.left) * (canvas.width / r.width);
+  ui.pointerY = (e.clientY - r.top) * (canvas.height / r.height);
+});
+canvas.addEventListener('pointerdown', () => ensureAudio(audio));
+window.addEventListener('keydown', () => ensureAudio(audio));
+
+let finalLogged = false;
+let lastScreen = world.screen;
+
+function updateScoreDom() {
+  const score = computeScore(world);
+  scoreEl.textContent = String(score);
+  // A restart starts a fresh run: the stale final score from the previous
+  // game-over must not survive into the next one.
+  if (finalLogged && world.screen !== SCREEN_WIN && world.screen !== SCREEN_LOSE) {
+    finalLogged = false;
+    finalScoreEl.textContent = '';
+  }
+  if ((world.screen === SCREEN_WIN || world.screen === SCREEN_LOSE) && !finalLogged) {
+    finalLogged = true;
+    finalScoreEl.textContent = String(score);
+    console.log(`FINAL_SCORE=${score}`);
+  }
+  if (world.screen !== lastScreen) {
+    statusEl.textContent = `ECHOVOID: ${world.screen}. Score ${score}.`;
+    lastScreen = world.screen;
+  }
+}
+
+function handleEvents(events) {
+  for (let i = 0; i < events.length; i += 1) {
+    const ev = events[i];
+    if (ev.type === 1) {
+      playPing(audio);
+      feedback(feel, 1, particles);
+    } else if (ev.type === 4) {
+      const planet = world.planets.find((p) => p.name === ev.planet);
+      if (planet) {
+        burst(particles, visualRng, planet.x, planet.y, 30);
+        floatText(particles, planet.x, planet.y - 34, 'PLANET MAPPED!', '#7DF9FF');
+      }
+      ui.banner = 'PLANET MAPPED!';
+      ui.bannerUntil = world.tick + 150;
+      playMapped(audio);
+      feedback(feel, 4, particles);
+    } else if (ev.type === 8) {
+      playPing(audio);
+    } else if (ev.type === 16) {
+      playHit(audio);
+      feedback(feel, 16, particles);
+    } else if (ev.type === 256) {
+      playWin(audio);
+      feedback(feel, 256, particles);
+    } else if (ev.type === 512) {
+      playLose(audio);
+      feedback(feel, 512, particles);
+    }
+  }
+}
+
+function draw() {
+  render(ctx, world, ui, starfield, particles, feel);
+  // Upgrade cards are drawn on the canvas, so the pointer cursor is set
+  // here from the same hit test the click uses.
+  canvas.style.cursor = (world.screen === 'upgrade' && upgradeAtPoint(world, ui.pointerX, ui.pointerY) >= 0) ? 'pointer' : '';
+  updateScoreDom();
+}
+
+if (shotName) {
+  // Screenshot mode: stage the world synchronously, draw one frame, stop.
+  // No loop runs, so the staged frame cannot drift before the capture.
+  stageShot(shotName, world);
+  draw();
+  window.__ready = true;
+} else {
+  let last = performance.now();
+  let acc = 0;
+  const MAX_FRAME = 0.25;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && world.screen === 'playing') world.screen = 'paused';
+  });
+  function frame(now) {
+    acc += Math.min((now - last) / 1000, MAX_FRAME);
+    last = now;
+    if (feel.hitStopTicks > 0) {
+      feel.hitStopTicks -= 1;
+    } else {
+      while (acc >= STEP) {
+        const events = stepWorld(world, input);
+        handleEvents(events);
+        stepParticles(particles);
+        decayTrauma(feel);
+        clearOneShots(input);
+        acc -= STEP;
+      }
+    }
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+// Exposed for headless verification: the live world, nothing more.
+window.__game = { world, computeScore };
+window.__ready = window.__ready || false;
+if (!shotName) window.__ready = true;

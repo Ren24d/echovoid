@@ -10,12 +10,12 @@ export const SHIP = {
   accel: 320,
   maxSpeed: 210,
   damping: 0.985,
-  thrustFuelPerSec: 2.5,
+  thrustFuelPerSec: 3.0,
   turnRate: 0,
 };
 
 export const PING = {
-  cost: 7,
+  cost: 9,
   radius: 420,
   radiusUpgraded: 630,
   revealSeconds: 12,
@@ -57,12 +57,23 @@ export const SCORE = {
   timeBonusWindowSec: 300,
 };
 
+// Port Report: each charted world pays out when the player files it at the
+// Beacon. Returning home is the economy now, not just the win condition.
+// The amounts are small on purpose: a full set of 7 filings is 14 fuel,
+// about one and a half pings, so the loop rewards the trip without ever
+// making fuel abundant. Tuned against the fuel harness in Dec 2026
+// (see DESIGN.md).
+export const BEACON_PAY = {
+  fuelPerChart: 2,
+  scorePerChart: 100,
+};
+
 // The seven Silent Worlds. Position is the authored anchor; the seeded
 // jitter in world.js only nudges it, so the layout reads the same every run.
 export const PLANETS = [
   { name: "KESTREL'S REST", type: 'garden', look: 'earth', resource: 'ice', amount: 12, x: 300, y: 118, anomaly: 'A garden under glass, still growing in the dark.' },
   { name: 'VIREO', type: 'garden', look: 'venus', resource: 'ice', amount: 10, x: 520, y: 336, anomaly: 'Vines of frozen light climb its night side.' },
-  { name: 'THRENODY', type: 'forge', look: 'jupiter', resource: 'fuel', amount: 6, x: 700, y: 108, anomaly: 'Its furnaces burn with no one left to tend them.' },
+  { name: 'THRENODY', type: 'forge', look: 'jupiter', resource: 'fuel', amount: 6, x: 720, y: 132, anomaly: 'Its furnaces burn with no one left to tend them.' },
   { name: 'EMBERFALL', type: 'forge', look: 'mars', resource: 'fuel', amount: 5, x: 906, y: 302, anomaly: 'Embers fall upward here, against the pull.' },
   { name: 'SALTGLASS', type: 'relic', look: 'mercury', resource: 'relic', amount: 8, x: 1080, y: 128, anomaly: 'Salt flats that remember every ship that landed.' },
   { name: 'NINTH LANTERN', type: 'ice', look: 'neptune', resource: 'helium', amount: 12, x: 1150, y: 362, anomaly: 'A lantern no one lit, burning cold and steady.' },

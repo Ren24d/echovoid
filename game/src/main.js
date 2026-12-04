@@ -1,7 +1,7 @@
 // Wiring: fixed-timestep loop, DOM score hooks, shot staging, and the
 // event fan-out to audio, particles and feel. The loop may read real time;
 // the sim never does.
-import { FIELD, STEP } from './config.js';
+import { BEACON, FIELD, STEP } from './config.js';
 import { attachInput, clearOneShots, createInput } from './input.js';
 import { createWorld, computeScore, resetWorld, stepWorld, upgradeAtPoint, SCREEN_LOSE, SCREEN_WIN } from './world.js';
 import { createStarfield, render } from './render.js';
@@ -92,6 +92,12 @@ function handleEvents(events) {
     } else if (ev.type === 512) {
       playLose(audio);
       feedback(feel, 512, particles);
+    } else if (ev.type === 2048) {
+      // Filing a Port Report is quiet by design: a floating line at the
+      // Beacon and a soft tick, no shake, so the economy reads without
+      // stealing the moment from the next decision.
+      floatText(particles, BEACON.x, BEACON.y - 34, `PORT REPORT +${ev.fuel} FUEL`, '#7DF9FF');
+      playPing(audio);
     }
   }
 }

@@ -1,6 +1,6 @@
 // The simulation. Pure function of (seed, input log): no DOM, no Math.random,
 // no wall clock. The game clock is ticks; every timer counts down per step.
-import { BEACON, FIELD, HAZARD, HAZARD_ZONES, MAP, PING, PLANETS, RESOURCES, SCORE, SHIP, SITES, STEP, UPGRADES } from './config.js';
+import { BEACON, BEACON_PAY, FIELD, HAZARD, HAZARD_ZONES, MAP, PING, PLANETS, RESOURCES, SCORE, SHIP, SITES, STEP, UPGRADES } from './config.js';
 import { fork, int, range } from './rng.js';
 import { thrustVector } from './input.js';
 
@@ -22,6 +22,7 @@ export const EVENT_LOW_FUEL = 128;
 export const EVENT_WIN = 256;
 export const EVENT_LOSE = 512;
 export const EVENT_UPGRADE = 1024;
+export const EVENT_BEACON_PAY = 2048;
 
 const RESOURCE_LABEL = { fuel: 'Fuel', helium: 'Helium-3', ice: 'Water Ice', relic: 'Relic Shard' };
 
@@ -67,6 +68,7 @@ export function createWorld(seed) {
       everRevealed: false,
       revealUntil: 0,
       mapped: false,
+      paid: false,
       mapProgress: 0,
     })),
     sites: SITES.map((s) => ({
@@ -90,6 +92,8 @@ export function createWorld(seed) {
     loseReason: null,
     winSeconds: 0,
     discoveries: 0,
+    filed: 0,
+    beaconPay: 0,
     beltRocks: [],
     upgradeRng: fork(seed, 'upgrades'),
     inStorm: false,
@@ -123,6 +127,7 @@ export function computeScore(world) {
     + world.helium * SCORE.perHelium
     + world.ice * SCORE.perIce
     + world.relic * SCORE.perRelic
+    + world.beaconPay
     + timeBonus;
 }
 
@@ -188,6 +193,30 @@ function mapPlanet(world, planet) {
     addLog(world, 'All 7 worlds charted. Return to Beacon.');
   }
   offerUpgrade(world);
+}
+
+// Port Report: standing at the Beacon files every charted-but-unfiled
+// world at once. Fuel is capped at maxFuel, so only the fuel actually
+// received is logged; the score pays in full. Filing is what makes the
+// trip home worth fuel, and what makes the final return pay too: this
+// runs before the win check in stepPlaying, so a run that arrives at
+// the Beacon with 7 charts gets paid and then wins in the same step.
+function fileCharts(world) {
+  const unpaid = world.planets.filter((p) => p.mapped && !p.paid);
+  if (unpaid.length === 0) return;
+  if (Math.hypot(world.ship.x - BEACON.x, world.ship.y - BEACON.y) >= MAP.beaconRadius) return;
+  let fuelGained = 0;
+  for (let i = 0; i < unpaid.length; i += 1) {
+    unpaid[i].paid = true;
+    const before = world.fuel;
+    world.fuel = Math.min(world.maxFuel, world.fuel + BEACON_PAY.fuelPerChart);
+    fuelGained += world.fuel - before;
+    world.beaconPay += BEACON_PAY.scorePerChart;
+    world.filed += 1;
+  }
+  const n = unpaid.length;
+  addLog(world, `Port Report: ${n} chart${n === 1 ? '' : 's'} filed, +${Math.round(fuelGained)} fuel, +${n * BEACON_PAY.scorePerChart} score.`);
+  world.events.push({ type: EVENT_BEACON_PAY, count: n, fuel: Math.round(fuelGained) });
 }
 
 function sendPing(world) {
@@ -381,6 +410,7 @@ function stepPlaying(world, input) {
     }
   }
 
+  fileCharts(world);
   if (world.fragments === PLANETS.length
     && Math.hypot(ship.x - BEACON.x, ship.y - BEACON.y) < MAP.beaconRadius
     && world.fuel >= 1) {

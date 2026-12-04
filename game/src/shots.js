@@ -30,7 +30,12 @@ function steer(input, world, target) {
 
 // The autopilot: pick the nearest unmapped planet (a forge world first when
 // fuel runs low), ping when it is in range but unseen, brake to map it,
-// pick the first upgrade card, then fly home to the Beacon.
+// pick the first upgrade card, then fly home to the Beacon. It never files
+// charts mid-run: a detour home costs thrust and lets the current reveal
+// expire, which wastes a ping, so the autopilot banks every chart and
+// files all seven on the final return. A human player may still choose a
+// mid-run return whenever the Beacon is close or the tank is desperate;
+// the mechanic is in the game, the autopilot just stages the safe line.
 export function autopilot(world, forcedName) {
   const input = createInput();
   if (world.screen === SCREEN_UPGRADE) {
@@ -73,7 +78,7 @@ export function autopilot(world, forcedName) {
     return input;
   }
   if (target.name && !target.revealed && !target.mapped
-    && dist(ship, target) <= world.pingRadius - 20 && world.fuel > 25) {
+    && dist(ship, target) <= world.pingRadius - 20 && world.fuel > world.pingCost + 8) {
     input.ping = true;
   }
   steer(input, world, target);

@@ -71,14 +71,19 @@ function handleEvents(events) {
     if (ev.type === 1) {
       playPing(audio);
       feedback(feel, 1, particles);
+      // The ping payoff as the gold card: how many worlds the echo
+      // found, named below the number. A ping that finds nothing says
+      // so honestly instead of hiding.
+      ui.banner = ev.found > 0
+        ? { title: `ECHO FOUND ${ev.found} WORLD${ev.found === 1 ? '' : 'S'}`, sub: ev.names.join(' · ') }
+        : { title: 'ECHO: ONLY DARK', sub: `PING COST ${world.pingCost} FUEL` };
+      ui.bannerUntil = world.tick + 150;
     } else if (ev.type === 4) {
       const planet = world.planets.find((p) => p.name === ev.planet);
       if (planet) {
         burst(particles, visualRng, planet.x, planet.y, 30);
         floatText(particles, planet.x, planet.y - 34, 'PLANET MAPPED!', '#7DF9FF');
       }
-      ui.banner = 'PLANET MAPPED!';
-      ui.bannerUntil = world.tick + 150;
       playMapped(audio);
       feedback(feel, 4, particles);
     } else if (ev.type === 8) {
@@ -95,8 +100,11 @@ function handleEvents(events) {
     } else if (ev.type === 2048) {
       // Filing a Port Report is quiet by design: a floating line at the
       // Beacon and a soft tick, no shake, so the economy reads without
-      // stealing the moment from the next decision.
+      // stealing the moment from the next decision. The banner carries
+      // the payoff numbers, so the return trip is visible in the frame.
       floatText(particles, BEACON.x, BEACON.y - 34, `PORT REPORT +${ev.fuel} FUEL`, '#7DF9FF');
+      ui.banner = { title: `PORT REPORT: +${ev.fuel} FUEL, +${ev.score} SCORE`, sub: `${ev.count} CHART${ev.count === 1 ? '' : 'S'} FILED AT THE BEACON` };
+      ui.bannerUntil = world.tick + 150;
       playPing(audio);
     }
   }
@@ -113,7 +121,14 @@ function draw() {
 if (shotName) {
   // Screenshot mode: stage the world synchronously, draw one frame, stop.
   // No loop runs, so the staged frame cannot drift before the capture.
-  stageShot(shotName, world);
+  // The staged banner comes from the staging itself (the ping result, or
+  // the last Port Report), because the live event fan-out above never
+  // runs in this mode.
+  const staged = stageShot(shotName, world);
+  if (staged.banner) {
+    ui.banner = staged.banner;
+    ui.bannerUntil = world.tick + 150;
+  }
   draw();
   window.__ready = true;
 } else {

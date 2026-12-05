@@ -94,6 +94,8 @@ export function createWorld(seed) {
     discoveries: 0,
     filed: 0,
     beaconPay: 0,
+    lastPortReport: null,
+    lastMapped: null,
     beltRocks: [],
     upgradeRng: fork(seed, 'upgrades'),
     inStorm: false,
@@ -183,9 +185,11 @@ function offerUpgrade(world) {
 function mapPlanet(world, planet) {
   planet.mapped = true;
   planet.mapProgress = 0;
+  planet.mappedTick = world.tick;
   world.fragments += 1;
   world.discoveries += 1;
   const gained = harvest(world, planet.resource, planet.amount);
+  world.lastMapped = { name: planet.name, resource: planet.resource, gained };
   addLog(world, `Mapped ${planet.name}, ${planet.type} world, +${gained} ${RESOURCE_LABEL[planet.resource]}.`);
   addLog(world, planet.anomaly);
   world.events.push({ type: EVENT_MAPPED, planet: planet.name });
@@ -195,28 +199,73 @@ function mapPlanet(world, planet) {
   offerUpgrade(world);
 }
 
-// Port Report: standing at the Beacon files every charted-but-unfiled
-// world at once. Fuel is capped at maxFuel, so only the fuel actually
-// received is logged; the score pays in full. Filing is what makes the
-// trip home worth fuel, and what makes the final return pay too: this
-// runs before the win check in stepPlaying, so a run that arrives at
-// the Beacon with 7 charts gets paid and then wins in the same step.
+// Chart decay (v3, the one consequence): a chart filed late is worth
+// less. A chart pays 100 score when filed the moment it is mapped, then
+// loses 3 per second it is carried unfiled, down to a floor of 20. Fuel
+// pay never decays; only the score does. The filing decision stops being
+// neutral: banking all seven and filing at the end now costs real
+// score, while flying home early banks the full value. Deterministic:
+// the value reads mappedTick and the game tick, never the clock.
+export const CHART_DECAY_PER_SEC = 3;
+export const CHART_VALUE_FLOOR = 20;
+
+export function chartValue(world, planet) {
+  if (!planet.mapped || planet.paid) return 0;
+  const ageSec = Math.floor((world.tick - planet.mappedTick) / 60);
+  return Math.max(CHART_VALUE_FLOOR, BEACON_PAY.scorePerChart - CHART_DECAY_PER_SEC * ageSec);
+}
+
+export function unfiledValue(world) {
+  let total = 0;
+  for (let i = 0; i < world.planets.length; i += 1) total += chartValue(world, world.planets[i]);
+  return total;
+}
 function fileCharts(world) {
   const unpaid = world.planets.filter((p) => p.mapped && !p.paid);
   if (unpaid.length === 0) return;
   if (Math.hypot(world.ship.x - BEACON.x, world.ship.y - BEACON.y) >= MAP.beaconRadius) return;
   let fuelGained = 0;
+  let scoreGained = 0;
   for (let i = 0; i < unpaid.length; i += 1) {
+    const value = chartValue(world, unpaid[i]);
     unpaid[i].paid = true;
     const before = world.fuel;
     world.fuel = Math.min(world.maxFuel, world.fuel + BEACON_PAY.fuelPerChart);
     fuelGained += world.fuel - before;
-    world.beaconPay += BEACON_PAY.scorePerChart;
+    world.beaconPay += value;
+    scoreGained += value;
     world.filed += 1;
   }
   const n = unpaid.length;
-  addLog(world, `Port Report: ${n} chart${n === 1 ? '' : 's'} filed, +${Math.round(fuelGained)} fuel, +${n * BEACON_PAY.scorePerChart} score.`);
-  world.events.push({ type: EVENT_BEACON_PAY, count: n, fuel: Math.round(fuelGained) });
+  addLog(world, `Port Report: ${n} chart${n === 1 ? '' : 's'} filed, +${Math.round(fuelGained)} fuel, +${scoreGained} score.`);
+  world.events.push({ type: EVENT_BEACON_PAY, count: n, fuel: Math.round(fuelGained), score: scoreGained });
+  world.lastPortReport = { count: n, fuel: Math.round(fuelGained), score: scoreGained };
+  // Beacon re-locks the echo: every world the echo has ever found, still
+  // unmapped, shows again with a fresh reveal. A returner pays a ping
+  // once per world instead of once per leg: the reveal that died on the
+  // detour home is back when the ship flies out again, so the last world
+  // never strands the ship with fuel below one ping. Only a filer ever
+  // gets this: a straight-line run files at the end, when no unmapped
+  // world is left, and a run that never files gets nothing. Deterministic:
+  // everRevealed and the tick are sim state, no clock, no random.
+  const revealFor = Math.round(PING.revealSeconds * 60 * world.revealMul);
+  let relocked = 0;
+  for (let i = 0; i < world.planets.length; i += 1) {
+    const p = world.planets[i];
+    if (!p.mapped && p.everRevealed) {
+      p.revealed = true;
+      p.revealUntil = world.tick + revealFor;
+      relocked += 1;
+    }
+  }
+  for (let i = 0; i < world.sites.length; i += 1) {
+    const s = world.sites[i];
+    if (!s.discovered && s.everRevealed) {
+      s.revealed = true;
+      s.revealUntil = world.tick + revealFor;
+    }
+  }
+  if (relocked > 0) addLog(world, `Beacon re-locked the echo on ${relocked} world${relocked === 1 ? '' : 's'}.`);
 }
 
 function sendPing(world) {
@@ -226,12 +275,13 @@ function sendPing(world) {
   }
   world.fuel -= world.pingCost;
   world.rings.push({ x: world.ship.x, y: world.ship.y, age: 0 });
-  world.events.push({ type: EVENT_PING });
   if (world.inStorm) {
+    world.events.push({ type: EVENT_PING, found: 0, names: [] });
     addLog(world, 'Dust storm swallows the echo. Nothing returns.');
     return;
   }
   let found = 0;
+  const foundNames = [];
   const revealFor = Math.round(PING.revealSeconds * 60 * world.revealMul);
   for (let i = 0; i < world.planets.length; i += 1) {
     const p = world.planets[i];
@@ -242,6 +292,7 @@ function sendPing(world) {
       if (!p.everRevealed) {
         p.everRevealed = true;
         found += 1;
+        foundNames.push(p.name);
         addLog(world, `Echo returned: ${p.name}, ${p.type} world.`);
         world.events.push({ type: EVENT_REVEAL, name: p.name });
       }
@@ -256,6 +307,7 @@ function sendPing(world) {
     }
   }
   if (found === 0) addLog(world, 'Echo returned: only dark.');
+  world.events.push({ type: EVENT_PING, found, names: foundNames });
 }
 
 function stepHazards(world) {
@@ -491,6 +543,9 @@ export function upgradeAtPoint(world, x, y) {
   return -1;
 }
 
+// Cards sit in the bottom third (y 300), so the map above them stays open:
+// the staged discovery shot maps KESTREL'S REST in the north of the map,
+// and no revealed planet ever sits behind a card.
 export function upgradeCardRects(count) {
   const widths = [300, 250, 250];
   const gap = 24;
@@ -498,8 +553,8 @@ export function upgradeCardRects(count) {
   let x = (FIELD.width - total) / 2;
   const rects = [];
   for (let i = 0; i < count; i += 1) {
-    const h = i === 0 ? 190 : 170;
-    rects.push({ x, y: 150, w: widths[i], h });
+    const h = i === 0 ? 150 : 140;
+    rects.push({ x, y: 300, w: widths[i], h });
     x += widths[i] + gap;
   }
   return rects;

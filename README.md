@@ -14,15 +14,19 @@ you fly there. Information is the resource: ping now and learn, or fly
 blind and save fuel for the way home.
 
 Chart all 7 Silent Worlds, collect 7 Chart Fragments, then return to the
-Beacon with fuel to spare. File each chart at the Beacon for +2 fuel and
-+100 score; the final return files whatever is left. Fuel runs out or the
-hull breaks, and the void keeps your chart.
+Beacon with fuel to spare. File each chart at the Beacon for +8 fuel and
++100 score when filed fresh; a chart carried unfiled loses 3 score per
+second, down to +20, so filing early is worth real score. The Beacon also
+re-locks the echo on every world already found, so a return trip never
+wastes a ping on a world you have seen. The final return files whatever
+is left. Fuel runs out or the hull breaks, and the void keeps your chart.
 
 - 7 named planets, 12 sites, 4 resources (Fuel, Helium-3, Water Ice, Relic Shard)
 - Port Report: every charted world pays when filed at the Beacon
 - 9 upgrades, pick 1 of 3 each time a planet is charted
 - 5 hazards: asteroid belt, solar flare, gravity well, dust storm, rogue comet
-- 28 discovery log entries
+- 29 discovery log entries
+- HUD shows the next revealed world with its distance, the fuel to reach it, and the ping cost
 - Deterministic: fixed timestep 1/60, seeded RNG (mulberry32, forked streams)
 
 ## Controls

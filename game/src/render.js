@@ -3,7 +3,7 @@
 // frozen frame costs nothing and looks the same every run.
 import { BEACON, BEACON_PAY, FIELD, HAZARD_ZONES, MAP, PING, PLANETS } from './config.js';
 import { PALETTE, TYPE_TINT, FONT } from './palette.js';
-import { cometPosition, computeScore, flareState, upgradeCardRects } from './world.js';
+import { cometPosition, computeScore, flareState, unfiledValue, upgradeCardRects } from './world.js';
 import { drawParticles } from './particles.js';
 
 export function createStarfield(rng) {
@@ -47,59 +47,78 @@ function bar(ctx, x, y, w, h, frac, fill, label, valueText) {
   ctx.fillText(valueText, x + w, y - 4);
 }
 
-// Voyager-style probe, facing the direction of travel (angle 0 = +x).
-// Local frame: front is +x. A small bus, a high-gain dish at the front
-// (the echo sender), two booms trailing behind, one short RTG boom to
-// the side. Every length is a fixed multiple of the ship radius, so the
-// shape reads at scale 1 in play and at scale 3.2 on the title screen.
+// Classic rocket, drawn big and warm so it reads as a ship in one second
+// even in a shrunken screenshot: an amber body against the dark map, bone
+// fins, a cyan window and a cyan echo dot at the nose tip, which is where
+// the ping ring starts. Local frame: front is +x, about 34 long and 22
+// wide at scale 1, so the play ship is a shape, not a speck, and the
+// title ship at scale 2.6 is the cover. Every length is a fixed multiple
+// of the ship radius, so the shape reads at any scale. No new hues.
 function drawShipShape(ctx, x, y, angle, scale) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.scale(scale, scale);
   ctx.lineJoin = 'round';
-  // Two thin booms trailing behind the bus.
+  // Two swept bone fins at the rear.
+  ctx.fillStyle = PALETTE.bone;
+  ctx.beginPath();
+  ctx.moveTo(-4, -5);
+  ctx.lineTo(-16, -13);
+  ctx.lineTo(-11, -4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-4, 5);
+  ctx.lineTo(-16, 13);
+  ctx.lineTo(-11, 4);
+  ctx.closePath();
+  ctx.fill();
+  // Engine nozzle at the rear, bone, with a small cyan exhaust dot.
+  ctx.fillStyle = PALETTE.bone;
+  ctx.beginPath();
+  ctx.moveTo(-8, -4);
+  ctx.lineTo(-13, -3);
+  ctx.lineTo(-13, 3);
+  ctx.lineTo(-8, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = PALETTE.echo;
+  ctx.beginPath();
+  ctx.arc(-14.5, 0, 1.6, 0, Math.PI * 2);
+  ctx.fill();
+  // Body: an amber capsule from the nozzle to the nose cone.
+  ctx.fillStyle = PALETTE.amber;
+  ctx.beginPath();
+  ctx.moveTo(17, 0);
+  ctx.quadraticCurveTo(10, -6.5, 2, -6.5);
+  ctx.lineTo(-8, -6.5);
+  ctx.lineTo(-8, 6.5);
+  ctx.lineTo(2, 6.5);
+  ctx.quadraticCurveTo(10, 6.5, 17, 0);
+  ctx.closePath();
+  ctx.fill();
   ctx.strokeStyle = PALETTE.bone;
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(-3, -2);
-  ctx.lineTo(-13, -6);
-  ctx.moveTo(-3, 2);
-  ctx.lineTo(-13, 6);
   ctx.stroke();
-  // Short RTG boom to the side, with a small block at its tip.
-  ctx.beginPath();
-  ctx.moveTo(-1, -4);
-  ctx.lineTo(-3, -11);
-  ctx.stroke();
-  ctx.fillStyle = PALETTE.bone;
-  ctx.fillRect(-5, -13, 4, 3);
-  // Bus: a short diamond body.
-  ctx.beginPath();
-  ctx.moveTo(7, 0);
-  ctx.lineTo(0, -4.5);
-  ctx.lineTo(-6, 0);
-  ctx.lineTo(0, 4.5);
-  ctx.closePath();
-  ctx.fillStyle = PALETTE.bone;
-  ctx.fill();
-  ctx.strokeStyle = PALETTE.echo;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  // High-gain dish at the front: an open bowl facing the direction of
-  // travel, a mast from the bus, and a small feed dot. The ping ring
-  // starts from this dish.
+  // Bone band around the body, then the cyan window: the sensor eye.
   ctx.strokeStyle = PALETTE.bone;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(6, 0);
-  ctx.lineTo(8.5, 0);
+  ctx.moveTo(-2, -6.5);
+  ctx.lineTo(-2, 6.5);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(14, 0, 6, Math.PI - 1.15, Math.PI + 1.15);
+  ctx.arc(5, 0, 3.4, 0, Math.PI * 2);
+  ctx.fillStyle = PALETTE.echo;
+  ctx.fill();
+  ctx.strokeStyle = PALETTE.bone;
+  ctx.lineWidth = 1;
   ctx.stroke();
+  // Echo dot at the nose tip: the ping is emitted here, so the ring
+  // visibly starts from the ship, not from empty space.
   ctx.beginPath();
-  ctx.arc(11.5, 0, 1.4, 0, Math.PI * 2);
+  ctx.arc(17, 0, 1.8, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE.echo;
   ctx.fill();
   ctx.restore();
@@ -246,9 +265,9 @@ function drawPlanetBody(ctx, p, tick) {
       ctx.ellipse(x - r * 0.25, y + r * 0.15, r * 0.26, r * 0.15, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = `rgba(125, 249, 255, ${0.35 + 0.55 * (0.5 + 0.5 * Math.sin(tick * 0.02 + ph))})`;
+      ctx.fillStyle = `rgba(125, 249, 255, ${0.55 + 0.45 * (0.5 + 0.5 * Math.sin(tick * 0.02 + ph))})`;
       ctx.beginPath();
-      ctx.arc(x, y - r * 0.7, Math.max(1.5, r * 0.09), 0, Math.PI * 2);
+      ctx.arc(x, y - r * 0.7, Math.max(3, r * 0.09), 0, Math.PI * 2);
       ctx.fill();
       break;
     }
@@ -284,7 +303,7 @@ function drawPlanetBody(ctx, p, tick) {
       const ex = x + (i - 1) * r * 0.4 + Math.sin(tick * 0.05 + i * 2.1) * 2;
       ctx.fillStyle = `rgba(255, 180, 84, ${Math.max(0, 0.95 - cyc / 46)})`;
       ctx.beginPath();
-      ctx.arc(ex, ey, 2, 0, Math.PI * 2);
+      ctx.arc(ex, ey, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -445,26 +464,50 @@ function drawHud(ctx, world) {
   ctx.font = 'bold 17px ' + FONT;
   const res = `HE-3 ${world.helium}   ICE ${world.ice}   RELIC ${world.relic}   CHART ${world.fragments}/7   FILED ${world.filed}/7`;
   ctx.fillText(res, FIELD.width - 14, 24);
-  ctx.fillStyle = PALETTE.echo;
-  ctx.font = '12px ' + FONT;
-  ctx.fillText('Fuel is the map. Ping to see.', FIELD.width - 14, 42);
+  // Next-route decision line: the nearest revealed world, its distance
+  // and the fuel it costs to reach, plus the ping cost. A revealed
+  // planet is the only honest "next": an unrevealed one is still hidden
+  // by design, so with nothing revealed the line says to ping instead.
+  // Once all seven are charted the next stop is the Beacon itself.
+  let next;
+  if (world.fragments === PLANETS.length) {
+    const d = Math.hypot(world.ship.x - BEACON.x, world.ship.y - BEACON.y);
+    next = `NEXT: BEACON · ${Math.round(d)} AWAY · ≈${Math.ceil(d / 50)} FUEL`;
+  } else {
+    let best = null;
+    let bestD = Infinity;
+    for (let i = 0; i < world.planets.length; i += 1) {
+      const p = world.planets[i];
+      if (p.mapped || !p.revealed) continue;
+      const d = Math.hypot(world.ship.x - p.x, world.ship.y - p.y);
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    if (best) {
+      next = `NEXT: ${best.name} · ${Math.round(bestD)} AWAY · ≈${Math.ceil(bestD / 50)} FUEL · PING ${world.pingCost}`;
+    } else {
+      next = `NEXT: ??? · SEND A PING · ${world.pingCost} FUEL`;
+    }
+  }
+  ctx.fillStyle = PALETTE.amber;
+  ctx.font = 'bold 12px ' + FONT;
+  ctx.fillText(next, FIELD.width - 14, 42);
 
-  const log = world.log.slice(-3);
+  // Two log lines on the play screens; only the last one on the upgrade
+  // screen, where the cards in the bottom third would cover a longer
+  // line. The last line always ends at y 456, above the footer strip.
+  const show = world.screen === 'upgrade' ? 1 : 2;
+  const log = world.log.slice(-show);
   ctx.textAlign = 'left';
   ctx.font = '12px ' + FONT;
   if (log.length === 0) {
     ctx.fillStyle = PALETTE.echo;
-    ctx.fillText('LOG, No discoveries yet. Send a ping to reveal the dark.', 14, 448);
+    ctx.fillText('LOG, No discoveries yet. Send a ping to reveal the dark.', 14, 456);
   } else {
     for (let i = 0; i < log.length; i += 1) {
       ctx.fillStyle = i === log.length - 1 ? PALETTE.bone : 'rgba(232, 230, 217, 0.62)';
-      ctx.fillText(`LOG, ${log[i].text}`, 14, 446 + i * 14);
+      ctx.fillText(`LOG, ${log[i].text}`, 14, 456 - (log.length - 1 - i) * 14);
     }
   }
-  ctx.fillStyle = 'rgba(232, 230, 217, 0.62)';
-  ctx.textAlign = 'right';
-  ctx.font = '11px ' + FONT;
-  ctx.fillText('WASD fly, Space ping, P pause, R restart', FIELD.width - 14, 468);
 }
 
 function overlay(ctx, alpha) {
@@ -484,7 +527,7 @@ function drawTitle(ctx, world) {
   ctx.fillStyle = PALETTE.bone;
   ctx.font = '15px ' + FONT;
   ctx.fillText('Chart the Silent Worlds. Seven worlds hide in the dark. Your fuel buys the echo that finds them.', FIELD.width / 2, 196);
-  drawShipShape(ctx, FIELD.width / 2, 268, -Math.PI / 2, 3.2);
+  drawShipShape(ctx, FIELD.width / 2, 268, -Math.PI / 2, 2.6);
   ctx.fillStyle = PALETTE.amber;
   ctx.font = 'bold 14px ' + FONT;
   ctx.textAlign = 'left';
@@ -516,7 +559,22 @@ function drawUpgrade(ctx, world, ui) {
   ctx.fillStyle = PALETTE.echo;
   ctx.font = '14px ' + FONT;
   const mappedName = world.planets.filter((p) => p.mapped).map((p) => p.name).pop() || '';
-  ctx.fillText(`${mappedName} charted. File it at the Beacon for +${BEACON_PAY.fuelPerChart} fuel and +${BEACON_PAY.scorePerChart} score.`, FIELD.width / 2, 132);
+  ctx.fillText(`${mappedName} charted.`, FIELD.width / 2, 132);
+  // Gold discovery card, named and numbered: what mapping this world
+  // just paid, in the largest line on this screen. The harvest is the
+  // immediate payoff; the line below it is the return trip's payoff.
+  // Both are real numbers from this run, never slogans.
+  const RESOURCE_WORD = { fuel: 'FUEL', helium: 'HELIUM-3', ice: 'WATER ICE', relic: 'RELIC SHARD' };
+  const last = world.lastMapped;
+  if (last) {
+    ctx.fillStyle = PALETTE.amber;
+    ctx.font = 'bold 26px ' + FONT;
+    ctx.fillText(`${last.name} MAPPED · +${last.gained} ${RESOURCE_WORD[last.resource]}`, FIELD.width / 2, 188);
+  }
+  const unfiled = world.fragments - world.filed;
+  ctx.fillStyle = PALETTE.echo;
+  ctx.font = 'bold 20px ' + FONT;
+  ctx.fillText(`FILE ${unfiled} CHART${unfiled === 1 ? '' : 'S'} AT THE BEACON · +${unfiled * BEACON_PAY.fuelPerChart} FUEL · +${unfiledValue(world)} SCORE`, FIELD.width / 2, 224);
   const rects = upgradeCardRects(world.upgradeChoices.length);
   for (let i = 0; i < world.upgradeChoices.length; i += 1) {
     const u = world.upgradeChoices[i];
@@ -602,11 +660,11 @@ function drawEnd(ctx, world, title, intro, lines) {
   ctx.font = '15px ' + FONT;
   ctx.textAlign = 'left';
   for (let i = 0; i < left.length; i += 1) {
-    ctx.fillText(left[i], 24, 126 + i * 22);
+    ctx.fillText(left[i], 24, 118 + i * 20);
   }
   ctx.textAlign = 'right';
   for (let i = 0; i < right.length; i += 1) {
-    ctx.fillText(right[i], FIELD.width - 24, 126 + i * 22);
+    ctx.fillText(right[i], FIELD.width - 24, 118 + i * 20);
   }
   ctx.fillStyle = PALETTE.echo;
   ctx.font = 'bold 17px ' + FONT;
@@ -658,10 +716,10 @@ export function render(ctx, world, ui, starfield, particles, feel) {
     for (let i = 0; i < world.planets.length; i += 1) drawPlanet(ctx, world.planets[i], tick);
     for (let i = 0; i < world.rings.length; i += 1) {
       const ring = world.rings[i];
-      // The ring starts at the dish, 11.5px ahead of the ship center
-      // along the ship's facing, not at the ship's middle.
-      const dx = Math.cos(world.ship.angle) * 11.5;
-      const dy = Math.sin(world.ship.angle) * 11.5;
+      // The ring starts at the nose tip, 19px ahead of the ship center
+      // along the ship's facing, so the echo visibly leaves the ship.
+      const dx = Math.cos(world.ship.angle) * 19;
+      const dy = Math.sin(world.ship.angle) * 19;
       const r = (ring.age * PING.ringSpeed) / 60;
       const alpha = Math.max(0, 1 - ring.age / 90);
       ctx.beginPath();
@@ -684,19 +742,22 @@ export function render(ctx, world, ui, starfield, particles, feel) {
       ctx.stroke();
     }
     drawParticles(ctx, particles);
-    if (ui.banner && tick < ui.bannerUntil) {
-      const a = Math.min(1, (ui.bannerUntil - tick) / 40);
-      ctx.globalAlpha = a;
-      ctx.fillStyle = PALETTE.echo;
-      ctx.font = 'bold 30px ' + FONT;
-      ctx.textAlign = 'center';
-      ctx.fillText(ui.banner, FIELD.width / 2, 100);
-      ctx.globalAlpha = 1;
-    }
     drawHud(ctx, world);
   }
-  if (world.screen === 'title') drawTitle(ctx, world);
-  else if (world.screen === 'upgrade') drawUpgrade(ctx, world, ui);
+  // One big ringed hero on the title screen: THE HOLLOW, the only
+  // ringed world, drawn as a portrait at the right. It is drawn after
+  // the title overlay, so its amber stays true instead of going brown
+  // under the dim, and through a 2.7x scale, so its ring reads thick at
+  // cover size. Title-only portrait: the map keeps real sizes.
+  if (world.screen === 'title') {
+    drawTitle(ctx, world);
+    const hollow = world.planets.find((p) => p.look === 'saturn');
+    ctx.save();
+    ctx.translate(1010, 245);
+    ctx.scale(2.7, 2.7);
+    drawPlanetBody(ctx, { ...hollow, x: 0, y: 0, radius: 24 }, tick);
+    ctx.restore();
+  } else if (world.screen === 'upgrade') drawUpgrade(ctx, world, ui);
   else if (world.screen === 'paused') {
     overlay(ctx, 0.6);
     ctx.fillStyle = PALETTE.bone;
@@ -714,5 +775,47 @@ export function render(ctx, world, ui, starfield, particles, feel) {
       : 'Hull breached. The void keeps your chart.';
     drawEnd(ctx, world, 'LOST IN THE DARK', reason, statsLines(world));
   }
+  // Gold discovery card: one named, numbered payoff in a panel at the
+  // bottom of the map, never over a planet, a label, or the HUD. Bottom
+  // placement is the one that clears every staged frame; a top-center
+  // card would cover planets. Drawn after every screen overlay, so it
+  // stays readable on the win screen too; the upgrade screen carries
+  // its own payoff lines and skips this one.
+  if (ui.banner && tick < ui.bannerUntil && world.screen !== 'upgrade') {
+    const a = Math.min(1, (ui.bannerUntil - tick) / 40);
+    ctx.globalAlpha = a;
+    ctx.font = 'bold 22px ' + FONT;
+    const titleW = ctx.measureText(ui.banner.title).width;
+    ctx.font = '13px ' + FONT;
+    const subW = ui.banner.sub ? ctx.measureText(ui.banner.sub).width : 0;
+    const w = Math.min(FIELD.width - 40, Math.max(titleW, subW) + 48);
+    const bx = (FIELD.width - w) / 2;
+    ctx.fillStyle = 'rgba(11, 16, 38, 0.88)';
+    ctx.fillRect(bx, 380, w, 44);
+    ctx.strokeStyle = PALETTE.amber;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, 380, w, 44);
+    ctx.fillStyle = PALETTE.amber;
+    ctx.font = 'bold 22px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.fillText(ui.banner.title, FIELD.width / 2, 400);
+    if (ui.banner.sub) {
+      ctx.fillStyle = PALETTE.bone;
+      ctx.font = '13px ' + FONT;
+      ctx.fillText(ui.banner.sub, FIELD.width / 2, 418);
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Content-count footer strip on every screen. The counts are real:
+  // 7 planets, 12 sites, 9 upgrades, 5 hazards, 29 distinct log lines
+  // in the code (see DESIGN.md for the count).
+  ctx.fillStyle = 'rgba(11, 16, 38, 0.85)';
+  ctx.fillRect(0, 464, FIELD.width, 16);
+  ctx.fillStyle = 'rgba(232, 230, 217, 0.3)';
+  ctx.fillRect(0, 464, FIELD.width, 1);
+  ctx.fillStyle = PALETTE.bone;
+  ctx.font = 'bold 11px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.fillText('7 PLANETS · 12 SITES · 9 UPGRADES · 5 HAZARDS · 29 LOG', FIELD.width / 2, 476);
   ctx.restore();
 }

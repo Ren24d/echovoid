@@ -85,13 +85,15 @@ export function autopilot(world, forcedName) {
   return input;
 }
 
-// Set `world` to the named scene and return the screen to draw over it.
-// Non-title scenes press Enter first, exactly as a player would, so the
-// autopilot plays the real game from the title screen onward.
+// Set `world` to the named scene and return the screen to draw over it
+// plus the staged payoff banner (the live loop never runs in shot mode,
+// so the banner has to come from the staging). Non-title scenes press
+// Enter first, exactly as a player would, so the autopilot plays the
+// real game from the title screen onward.
 export function stageShot(name, world) {
   if (name === 'title') {
     for (let i = 0; i < TITLE_SECONDS / STEP; i += 1) stepWorld(world, createInput());
-    return { screen: 'title' };
+    return { screen: 'title', banner: null };
   }
   const start = createInput();
   start.confirm = true;
@@ -108,20 +110,37 @@ export function stageShot(name, world) {
       if (world.rings.length > 0 && world.rings[0].age >= 18) break;
       if (world.screen !== SCREEN_PLAY) break;
     }
-    return { screen: world.screen };
+    const found = world.planets.filter((p) => p.everRevealed);
+    const names = found.map((p) => p.name).join(' · ');
+    return {
+      screen: world.screen,
+      banner: found.length > 0
+        ? { title: `ECHO FOUND ${found.length} WORLD${found.length === 1 ? '' : 'S'}`, sub: names }
+        : { title: 'ECHO: ONLY DARK', sub: `PING COST ${world.pingCost} FUEL` },
+    };
   }
   if (name === 'discovery') {
+    // Map KESTREL'S REST, the nearest world: a ping from the Beacon
+    // reveals only it, so the upgrade cards in the bottom third never
+    // cover a revealed planet. The payoff line on the upgrade screen
+    // carries this scene's numbers, so no banner is staged here.
     for (let i = 0; i < LIMIT_SECONDS / STEP; i += 1) {
-      stepWorld(world, autopilot(world, 'SALTGLASS'));
+      stepWorld(world, autopilot(world, "KESTREL'S REST"));
       if (world.screen === SCREEN_UPGRADE) break;
       if (world.screen !== SCREEN_PLAY) break;
     }
-    return { screen: world.screen };
+    return { screen: world.screen, banner: null };
   }
   for (let i = 0; i < LIMIT_SECONDS / STEP; i += 1) {
     stepWorld(world, autopilot(world));
     if (world.screen === SCREEN_WIN) break;
     if (world.screen !== SCREEN_PLAY && world.screen !== SCREEN_UPGRADE) break;
   }
-  return { screen: world.screen };
+  const last = world.lastPortReport;
+  return {
+    screen: world.screen,
+    banner: last
+      ? { title: `PORT REPORT: +${last.fuel} FUEL, +${last.score} SCORE`, sub: `${last.count} CHART${last.count === 1 ? '' : 'S'} FILED AT THE BEACON` }
+      : null,
+  };
 }

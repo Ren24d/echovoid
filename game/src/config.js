@@ -59,12 +59,21 @@ export const SCORE = {
 
 // Port Report: each charted world pays out when the player files it at the
 // Beacon. Returning home is the economy now, not just the win condition.
-// The amounts are small on purpose: a full set of 7 filings is 14 fuel,
-// about one and a half pings, so the loop rewards the trip without ever
-// making fuel abundant. Tuned against the fuel harness in Dec 2026
+// v3: 8 fuel per chart. The v2 pay of 2 left a mid-run returner starved:
+// the detours home cost about 20 fuel in extra thrust, the 14 fuel from
+// seven filings never covered it, and QA v2 measured mid-run 0/4 wins
+// (one run stalled on the last world with 6.9 fuel, less than a 9-fuel
+// ping). Pay 6 flipped the Node harness to 2/2 mid-run wins but still
+// measured 0/2 in the browser harness, where the driver pings and
+// thrusts less efficiently; 8 is the top of the QA-suggested 6-8 range
+// and is what the browser matrix needed. Eight per chart pays 56 for
+// the set, so the returner arrives at the last world with fuel to ping
+// and fly home; the straight-line run gets the same 56 only at the
+// final filing, when the run is already won, and sloppy runs still die
+// before filing anything. Tuned against the fuel harness in Dec 2026
 // (see DESIGN.md).
 export const BEACON_PAY = {
-  fuelPerChart: 2,
+  fuelPerChart: 8,
   scorePerChart: 100,
 };
 

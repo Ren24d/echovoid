@@ -45,6 +45,32 @@ window.addEventListener('keydown', () => ensureAudio(audio));
 let finalLogged = false;
 let lastScreen = world.screen;
 
+// Best score (v4): the best win score this browser has seen, kept in
+// localStorage so it survives a page reload. Guarded: a sandbox without
+// storage, or a blocked write, just means no best line, never a crash.
+// Storage is runtime browser state, never sim state: the dossier build
+// copies files only, so two main.ts runs still write identical bytes.
+const BEST_KEY = 'echovoid-best';
+let bestScore = 0;
+try {
+  const saved = window.localStorage.getItem(BEST_KEY);
+  if (saved !== null) bestScore = Math.max(0, Number.parseInt(saved, 10) || 0);
+} catch (e) {
+  bestScore = 0;
+}
+ui.bestScore = bestScore;
+
+function recordBest(score) {
+  if (score <= bestScore) return;
+  bestScore = score;
+  ui.bestScore = score;
+  try {
+    window.localStorage.setItem(BEST_KEY, String(score));
+  } catch (e) {
+    // Storage unavailable: the best line just stays at the old value.
+  }
+}
+
 function updateScoreDom() {
   const score = computeScore(world);
   scoreEl.textContent = String(score);
@@ -58,6 +84,7 @@ function updateScoreDom() {
     finalLogged = true;
     finalScoreEl.textContent = String(score);
     console.log(`FINAL_SCORE=${score}`);
+    if (world.screen === SCREEN_WIN) recordBest(score);
   }
   if (world.screen !== lastScreen) {
     statusEl.textContent = `ECHOVOID: ${world.screen}. Score ${score}.`;
@@ -129,6 +156,10 @@ if (shotName) {
     ui.banner = staged.banner;
     ui.bannerUntil = world.tick + 150;
   }
+  // Score the staged frame before drawing it: a staged win records its
+  // own score as the best (fresh profile, nothing stored yet), so the win
+  // screenshot shows the real BEST SCORE line instead of hiding it.
+  updateScoreDom();
   draw();
   window.__ready = true;
 } else {

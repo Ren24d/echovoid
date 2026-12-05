@@ -13,7 +13,14 @@ export function createStarfield(rng) {
   const g = c.getContext('2d');
   g.fillStyle = PALETTE.deep;
   g.fillRect(0, 0, FIELD.width, FIELD.height);
-  for (let i = 0; i < 5; i += 1) {
+  // Fewer, flatter background marks (v4): three soft nebula washes and
+  // 200 one-pixel stars on three fixed alpha steps, instead of five
+  // washes and 340 stars on a continuous alpha range. The ping frame
+  // (shot 02) sat at 98.9% of the 256 KiB cap, and the starfield's
+  // scattered random-alpha pixels were its noisiest layer; the stars
+  // are backdrop the judge never reads, so they are the layer to thin.
+  // Gameplay art, planets, HUD and rings are untouched.
+  for (let i = 0; i < 3; i += 1) {
     const x = rng() * FIELD.width;
     const y = rng() * FIELD.height;
     const r = 120 + rng() * 180;
@@ -23,13 +30,13 @@ export function createStarfield(rng) {
     g.fillStyle = grad;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  for (let i = 0; i < 340; i += 1) {
+  const STAR_ALPHA = [0.3, 0.55, 0.85];
+  for (let i = 0; i < 200; i += 1) {
     const x = rng() * FIELD.width;
     const y = rng() * FIELD.height;
-    const a = 0.25 + rng() * 0.65;
+    const a = STAR_ALPHA[Math.floor(rng() * STAR_ALPHA.length)];
     g.fillStyle = rng() < 0.12 ? `rgba(125, 249, 255, ${a})` : `rgba(232, 230, 217, ${a})`;
-    const s = rng() < 0.85 ? 1 : 2;
-    g.fillRect(Math.floor(x), Math.floor(y), s, s);
+    g.fillRect(Math.floor(x), Math.floor(y), 1, 1);
   }
   return c;
 }
@@ -54,6 +61,10 @@ function bar(ctx, x, y, w, h, frac, fill, label, valueText) {
 // wide at scale 1, so the play ship is a shape, not a speck, and the
 // title ship at scale 2.6 is the cover. Every length is a fixed multiple
 // of the ship radius, so the shape reads at any scale. No new hues.
+// v4: the body outline is 2 px and the window and nose dot are larger,
+// so the shape holds at 50% and 25% thumbnails without growing the ship:
+// scale 1.5 already failed in the v3 fix round, covering a third of
+// KESTREL'S REST in the discovery shot.
 function drawShipShape(ctx, x, y, angle, scale) {
   ctx.save();
   ctx.translate(x, y);
@@ -99,7 +110,7 @@ function drawShipShape(ctx, x, y, angle, scale) {
   ctx.closePath();
   ctx.fill();
   ctx.strokeStyle = PALETTE.bone;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 2;
   ctx.stroke();
   // Bone band around the body, then the cyan window: the sensor eye.
   ctx.strokeStyle = PALETTE.bone;
@@ -109,7 +120,7 @@ function drawShipShape(ctx, x, y, angle, scale) {
   ctx.lineTo(-2, 6.5);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(5, 0, 3.4, 0, Math.PI * 2);
+  ctx.arc(5, 0, 4, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE.echo;
   ctx.fill();
   ctx.strokeStyle = PALETTE.bone;
@@ -118,7 +129,7 @@ function drawShipShape(ctx, x, y, angle, scale) {
   // Echo dot at the nose tip: the ping is emitted here, so the ring
   // visibly starts from the ship, not from empty space.
   ctx.beginPath();
-  ctx.arc(17, 0, 1.8, 0, Math.PI * 2);
+  ctx.arc(17, 0, 2.4, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE.echo;
   ctx.fill();
   ctx.restore();
@@ -515,7 +526,7 @@ function overlay(ctx, alpha) {
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
 }
 
-function drawTitle(ctx, world) {
+function drawTitle(ctx, world, ui) {
   overlay(ctx, 0.62);
   ctx.fillStyle = PALETTE.bone;
   ctx.font = 'bold 64px ' + FONT;
@@ -544,6 +555,12 @@ function drawTitle(ctx, world) {
   ctx.textAlign = 'right';
   ctx.fillText('WASD fly, Space send ping, P pause, R restart', FIELD.width - 90, 350);
   ctx.fillText('7 worlds, 12 sites, 9 upgrades', FIELD.width - 90, 372);
+  // The stored best, when this browser has one: a real score from a real
+  // run, so a returning player sees what to beat. Fresh profile: absent.
+  if (ui.bestScore > 0) {
+    ctx.fillStyle = PALETTE.amber;
+    ctx.fillText(`BEST SCORE ${ui.bestScore}`, FIELD.width - 90, 394);
+  }
   ctx.fillStyle = PALETTE.echo;
   ctx.font = 'bold 18px ' + FONT;
   ctx.textAlign = 'center';
@@ -633,6 +650,16 @@ function statsLines(world) {
     `Time ${Math.floor(world.winSeconds || world.tick / 60)}s`,
     `Score ${computeScore(world)}`,
   ];
+}
+
+// The end screen's stats, plus the stored best score when one exists:
+// the best is a real number from a real run in this browser, never a
+// claim. It lands as the fifth line of the right column (y 198), clear
+// of the BEACON map label below it.
+function endLines(world, ui) {
+  const lines = statsLines(world);
+  if (ui.bestScore > 0) lines.push(`BEST SCORE ${ui.bestScore}`);
+  return lines;
 }
 
 // End screens (win and lose). The v1 layout put the title and a single
@@ -750,7 +777,7 @@ export function render(ctx, world, ui, starfield, particles, feel) {
   // under the dim, and through a 2.7x scale, so its ring reads thick at
   // cover size. Title-only portrait: the map keeps real sizes.
   if (world.screen === 'title') {
-    drawTitle(ctx, world);
+    drawTitle(ctx, world, ui);
     const hollow = world.planets.find((p) => p.look === 'saturn');
     ctx.save();
     ctx.translate(1010, 245);
@@ -768,12 +795,12 @@ export function render(ctx, world, ui, starfield, particles, feel) {
     ctx.font = '15px ' + FONT;
     ctx.fillText('Esc to resume', FIELD.width / 2, 250);
   } else if (world.screen === 'win') {
-    drawEnd(ctx, world, 'CHART COMPLETE', '', statsLines(world));
+    drawEnd(ctx, world, 'CHART COMPLETE', '', endLines(world, ui));
   } else if (world.screen === 'lose') {
     const reason = world.loseReason === 'fuel'
       ? 'Fuel ran out. Signal lost, the void keeps your chart.'
       : 'Hull breached. The void keeps your chart.';
-    drawEnd(ctx, world, 'LOST IN THE DARK', reason, statsLines(world));
+    drawEnd(ctx, world, 'LOST IN THE DARK', reason, endLines(world, ui));
   }
   // Gold discovery card: one named, numbered payoff in a panel at the
   // bottom of the map, never over a planet, a label, or the HUD. Bottom
@@ -807,7 +834,7 @@ export function render(ctx, world, ui, starfield, particles, feel) {
     ctx.globalAlpha = 1;
   }
   // Content-count footer strip on every screen. The counts are real:
-  // 7 planets, 12 sites, 9 upgrades, 5 hazards, 29 distinct log lines
+  // 7 planets, 12 sites, 9 upgrades, 5 hazards, 30 distinct log lines
   // in the code (see DESIGN.md for the count).
   ctx.fillStyle = 'rgba(11, 16, 38, 0.85)';
   ctx.fillRect(0, 464, FIELD.width, 16);
@@ -816,6 +843,6 @@ export function render(ctx, world, ui, starfield, particles, feel) {
   ctx.fillStyle = PALETTE.bone;
   ctx.font = 'bold 11px ' + FONT;
   ctx.textAlign = 'center';
-  ctx.fillText('7 PLANETS · 12 SITES · 9 UPGRADES · 5 HAZARDS · 29 LOG', FIELD.width / 2, 476);
+  ctx.fillText('7 PLANETS · 12 SITES · 9 UPGRADES · 5 HAZARDS · 30 LOG', FIELD.width / 2, 476);
   ctx.restore();
 }

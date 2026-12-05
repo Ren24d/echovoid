@@ -275,7 +275,35 @@ function sendPing(world) {
   }
   world.fuel -= world.pingCost;
   world.rings.push({ x: world.ship.x, y: world.ship.y, age: 0 });
+  // A ping inside the dust storm no longer dies for nothing (v4): the
+  // storm tears the echo, but the nearest world still answers, briefly.
+  // Full price, one world only, half the reveal window, sites stay blind:
+  // the storm is still a hazard that taxes a ping, it just cannot strand
+  // a ship that paid 9 fuel and got silence back. Deterministic: nearest
+  // by distance, no random, no clock. With no unmapped world in range the
+  // old swallow stands.
   if (world.inStorm) {
+    let nearest = null;
+    let nearestD = Infinity;
+    for (let i = 0; i < world.planets.length; i += 1) {
+      const p = world.planets[i];
+      if (p.mapped) continue;
+      const d = Math.hypot(p.x - world.ship.x, p.y - world.ship.y);
+      if (d <= world.pingRadius && d < nearestD) { nearestD = d; nearest = p; }
+    }
+    if (nearest) {
+      const revealFor = Math.round(PING.revealSeconds * 60 * world.revealMul / 2);
+      nearest.revealed = true;
+      nearest.revealUntil = world.tick + revealFor;
+      if (!nearest.everRevealed) {
+        nearest.everRevealed = true;
+        addLog(world, `Echo returned: ${nearest.name}, ${nearest.type} world.`);
+        world.events.push({ type: EVENT_REVEAL, name: nearest.name });
+      }
+      addLog(world, `Dust storm tears the echo. Only ${nearest.name} returns.`);
+      world.events.push({ type: EVENT_PING, found: 1, names: [nearest.name] });
+      return;
+    }
     world.events.push({ type: EVENT_PING, found: 0, names: [] });
     addLog(world, 'Dust storm swallows the echo. Nothing returns.');
     return;
